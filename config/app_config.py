@@ -26,7 +26,11 @@ class AppConfig:
         'ocr': {
             'text_dir': '2025過去問',
             'timeout_seconds': 300,
-            'max_file_size_mb': 100
+            'max_file_size_mb': 100,
+            'engine': 'gemini',  # 'gemini', 'vision', 'dots'
+            'gemini_model': 'gemini-2.0-flash',
+            'gemini_structured': False,
+            'gemini_direct_pdf': True
         },
         'pdf': {
             'max_file_size_mb': 200,
@@ -155,6 +159,18 @@ class AppConfig:
         # メモリ制限
         if os.getenv('ENTRANCE_EXAM_MEMORY_LIMIT_MB'):
             self.config['pdf']['memory_limit_mb'] = int(os.getenv('ENTRANCE_EXAM_MEMORY_LIMIT_MB'))
+
+        # Gemini API キー
+        if os.getenv('GEMINI_API_KEY') or os.getenv('GOOGLE_API_KEY'):
+            self.config['ocr']['gemini_api_key'] = os.getenv('GEMINI_API_KEY') or os.getenv('GOOGLE_API_KEY')
+
+        # OCRエンジン選択
+        if os.getenv('ENTRANCE_EXAM_OCR_ENGINE'):
+            self.config['ocr']['engine'] = os.getenv('ENTRANCE_EXAM_OCR_ENGINE')
+
+        # Gemini モデル
+        if os.getenv('GEMINI_MODEL'):
+            self.config['ocr']['gemini_model'] = os.getenv('GEMINI_MODEL')
     
     def _merge_config(self, base: Dict, override: Dict):
         """設定をマージする"""

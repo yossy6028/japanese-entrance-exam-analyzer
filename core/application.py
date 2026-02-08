@@ -182,60 +182,140 @@ class EntranceExamAnalyzer:
             print_error(f"テキストファイル読み込みエラー: {e}")
             return None
     
+    def _get_ocr_engine(self) -> str:
+        """使用するOCRエンジンを判定"""
+        return self.config.get('ocr_engine', 'gemini')
+
     def _load_pdf_document(self, file_path: Path) -> Optional[ExamDocument]:
         """PDFドキュメントを読み込み"""
+        ocr_engine = self._get_ocr_engine()
+
+        if ocr_engine == 'gemini':
+            return self._load_pdf_with_gemini(file_path)
+        else:
+            return self._load_pdf_with_vision(file_path)
+
+    def _load_pdf_with_gemini(self, file_path: Path) -> Optional[ExamDocument]:
+        """Gemini APIを使ってPDFドキュメントを読み込み"""
         try:
-            from modules.pdf_ocr_processor import PDFOCRProcessor
-            
-            print_info("PDFファイルをOCR処理中...")
-            print_info("これには数分かかる場合があります...")
-            
-            # PDF OCRプロセッサーを初期化
-            processor = PDFOCRProcessor(dpi=300)
-            
-            # PDFをOCR処理
+            from modules.gemini_pdf_processor import GeminiPDFProcessor
+
+            print_info("Gemini APIでPDFファイルをOCR処理中...")
+
+            # 設定からGeminiオプションを取得
+            model_name = self.config.get('gemini_model', 'gemini-2.0-flash')
+            api_key = self.config.get('gemini_api_key')
+            structured = self.config.get('gemini_structured', False)
+            use_direct_pdf = self.config.get('gemini_direct_pdf', True)
+
+            print_info(f"モデル: {model_name}")
+
+            processor = GeminiPDFProcessor(
+                dpi=300,
+                api_key=api_key,
+                model_name=model_name,
+                structured=structured,
+                use_direct_pdf=use_direct_pdf
+            )
+
             ocr_result = processor.process_pdf(file_path)
             content = ocr_result['full_text']
-            
-            print_success(f"OCR完了: {len(content)} 文字を抽出")
-            print_info(f"総ページ数: {ocr_result['total_pages']}")
-            
-            # OCR精度の警告
-            avg_confidence = sum(p['confidence'] for p in ocr_result['pages']) / len(ocr_result['pages'])
-            if avg_confidence < 0.8:
-                print_warning(f"OCR信頼度が低い可能性があります (平均: {avg_confidence:.1%})")
-                print_warning("結果を手動で確認することをお勧めします")
-            
+
+            print_success(f"Gemini OCR完了: {len(content)} 文字を抽出")
+            if ocr_result.get('total_pages'):
+                print_info(f"総ページ数: {ocr_result['total_pages']}")
+
             # 学校名を検出
             school_name, confidence = self.school_detector.detect_school(content, file_path)
             print_info(f"検出された学校: {school_name} (信頼度: {confidence:.1%})")
-            
+
             # 年度を検出
             year_result = self.year_detector.detect_years(content, file_path)
             print_info(f"検出された年度: {', '.join(year_result.years)}")
-            
-            # OCR結果をテキストファイルとして保存（オプション）
-            ocr_text_file = file_path.with_suffix('.ocr.txt')
+
+            # OCR結果をテキストファイルとして保存
+            ocr_text_file = file_path.with_suffix('.gemini_ocr.txt')
             if not ocr_text_file.exists():
                 with open(ocr_text_file, 'w', encoding='utf-8') as f:
                     f.write(content)
                 print_info(f"OCR結果を保存: {ocr_text_file}")
-            
+
             return ExamDocument(
                 file_path=file_path,
                 school_name=school_name,
                 years=year_result.years,
                 content=content,
-                encoding='utf-8',  # OCR結果は常にUTF-8
-                metadata={'ocr_result': ocr_result}  # OCR結果をメタデータとして保持
+                encoding='utf-8',
+                metadata={'ocr_result': ocr_result}
             )
-        
+
+        except ImportError as e:
+            print_error("Gemini OCR処理に必要なライブラリがインストールされていません")
+            print_error("pip install google-genai pdf2image pillow")
+            return None
+
+        except ValueError as e:
+            print_error(f"Gemini API設定エラー: {e}")
+            print_warning("Cloud Vision APIにフォールバックします...")
+            return self._load_pdf_with_vision(file_path)
+
+        except Exception as e:
+            print_error(f"Gemini OCR処理エラー: {e}")
+            print_warning("Cloud Vision APIにフォールバックします...")
+            return self._load_pdf_with_vision(file_path)
+
+    def _load_pdf_with_vision(self, file_path: Path) -> Optional[ExamDocument]:
+        """Google Cloud Vision APIを使ってPDFドキュメントを読み込み（従来方式）"""
+        try:
+            from modules.pdf_ocr_processor import PDFOCRProcessor
+
+            print_info("Cloud Vision APIでPDFファイルをOCR処理中...")
+            print_info("これには数分かかる場合があります...")
+
+            processor = PDFOCRProcessor(dpi=300)
+
+            ocr_result = processor.process_pdf(file_path)
+            content = ocr_result['full_text']
+
+            print_success(f"OCR完了: {len(content)} 文字を抽出")
+            print_info(f"総ページ数: {ocr_result['total_pages']}")
+
+            # OCR精度の警告
+            avg_confidence = sum(p['confidence'] for p in ocr_result['pages']) / len(ocr_result['pages'])
+            if avg_confidence < 0.8:
+                print_warning(f"OCR信頼度が低い可能性があります (平均: {avg_confidence:.1%})")
+                print_warning("結果を手動で確認することをお勧めします")
+
+            # 学校名を検出
+            school_name, confidence = self.school_detector.detect_school(content, file_path)
+            print_info(f"検出された学校: {school_name} (信頼度: {confidence:.1%})")
+
+            # 年度を検出
+            year_result = self.year_detector.detect_years(content, file_path)
+            print_info(f"検出された年度: {', '.join(year_result.years)}")
+
+            # OCR結果をテキストファイルとして保存
+            ocr_text_file = file_path.with_suffix('.ocr.txt')
+            if not ocr_text_file.exists():
+                with open(ocr_text_file, 'w', encoding='utf-8') as f:
+                    f.write(content)
+                print_info(f"OCR結果を保存: {ocr_text_file}")
+
+            return ExamDocument(
+                file_path=file_path,
+                school_name=school_name,
+                years=year_result.years,
+                content=content,
+                encoding='utf-8',
+                metadata={'ocr_result': ocr_result}
+            )
+
         except ImportError as e:
             print_error("PDF処理に必要なライブラリがインストールされていません")
             print_error("以下のコマンドでインストールしてください:")
             print_error("pip install google-cloud-vision pdf2image pillow")
             return None
-        
+
         except Exception as e:
             print_error(f"PDFファイル読み込みエラー: {e}")
             return None

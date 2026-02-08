@@ -140,6 +140,22 @@ class CLI:
             help='画面をクリア'
         )
         
+        # OCRエンジン選択
+        parser.add_argument(
+            '--ocr-engine',
+            type=str,
+            choices=['gemini', 'vision', 'dots'],
+            default='gemini',
+            help='OCRエンジンを選択（デフォルト: gemini）'
+        )
+
+        parser.add_argument(
+            '--gemini-model',
+            type=str,
+            default='gemini-2.0-flash',
+            help='Gemini APIのモデル名（デフォルト: gemini-2.0-flash）'
+        )
+
         # デバッグオプション
         parser.add_argument(
             '--debug',
@@ -231,6 +247,14 @@ class CLI:
         if args.text_output_dir:
             self.app.config['text_output_dir'] = args.text_output_dir
         
+        # OCRエンジン設定
+        if hasattr(args, 'ocr_engine') and args.ocr_engine:
+            self.app.config['ocr_engine'] = args.ocr_engine
+
+        # Geminiモデル設定
+        if hasattr(args, 'gemini_model') and args.gemini_model:
+            self.app.config['gemini_model'] = args.gemini_model
+
         # ドライラン設定
         if args.dry_run:
             self.app.config['dry_run'] = True
